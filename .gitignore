@@ -54,3 +54,7 @@ Thumbe.db
 dependencies.lock
 c_cpp_properties.json
 settings.json
+# 10. SEGGER Embedded Studio (nRF52) 빌드 출력 및 로컬 세션
+Output/
+*.emSession
+*.jlink

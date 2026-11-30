@@ -288,6 +288,24 @@ static void conn_params_init(void)
  * @param[in]   p_ble_evt   Bluetooth stack event.
  * @param[in]   p_context   Unused.
  */
+static uint16_t m_phy_pending_conn = BLE_CONN_HANDLE_INVALID;
+
+// iOS: 연결 직후 DLE 진행 중에 PHY 요청이 오면 BUSY -> 응답 안 하면 LL 타임아웃으로 끊기므로 다음 BLE 이벤트에서 재시도
+static void phy_update_reply(uint16_t conn_handle)
+{
+    ble_gap_phys_t const phys =
+    {
+        .rx_phys = BLE_GAP_PHY_AUTO,
+        .tx_phys = BLE_GAP_PHY_AUTO,
+    };
+    uint32_t err_code = sd_ble_gap_phy_update(conn_handle, &phys);
+    m_phy_pending_conn = (err_code == NRF_ERROR_BUSY) ? conn_handle : BLE_CONN_HANDLE_INVALID;
+    if (err_code != NRF_SUCCESS)
+    {
+        NRF_LOG_WARNING("phy_update err=0x%x", err_code);
+    }
+}
+
 static void ble_evt_handler(ble_evt_t const * p_ble_evt, void * p_context)
 {
     uint32_t err_code;
@@ -354,14 +372,9 @@ static void ble_evt_handler(ble_evt_t const * p_ble_evt, void * p_context)
         case BLE_GAP_EVT_PHY_UPDATE_REQUEST:
         {
             NRF_LOG_DEBUG("PHY update request.");
-            ble_gap_phys_t const phys =
-            {
-                .rx_phys = BLE_GAP_PHY_AUTO,
-                .tx_phys = BLE_GAP_PHY_AUTO,
-            };
-            err_code = sd_ble_gap_phy_update(p_ble_evt->evt.gap_evt.conn_handle, &phys);
-            APP_ERROR_CHECK(err_code);
-        } break;
+            phy_update_reply(p_ble_evt->evt.gap_evt.conn_handle);
+            return;
+        }
 
         case BLE_GAP_EVT_SEC_PARAMS_REQUEST:
             // Pairing not supported
@@ -392,6 +405,19 @@ static void ble_evt_handler(ble_evt_t const * p_ble_evt, void * p_context)
         default:
             // No implementation needed.
             break;
+    }
+
+    if (m_phy_pending_conn != BLE_CONN_HANDLE_INVALID)
+    {
+        if ((p_ble_evt->header.evt_id == BLE_GAP_EVT_DISCONNECTED) &&
+            (p_ble_evt->evt.gap_evt.conn_handle == m_phy_pending_conn))
+        {
+            m_phy_pending_conn = BLE_CONN_HANDLE_INVALID;
+        }
+        else
+        {
+            phy_update_reply(m_phy_pending_conn);
+        }
     }
 }
 
