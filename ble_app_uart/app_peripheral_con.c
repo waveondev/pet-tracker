@@ -222,6 +222,24 @@ static void advertising_beacon_name(char* beacon_name)
                                           strlen(beacon_name));
 }
 
+// iOS는 MAC을 못 읽으므로 manufacturer data에 실어 보냄 (MSB 먼저, manufact_res.mac과 같은 순서)
+static void adv_manuf_mac_set(ble_advdata_t* p_advdata)
+{
+    static ble_advdata_manuf_data_t manuf;
+    static uint8_t mac[BLE_GAP_ADDR_LEN];
+    ble_gap_addr_t addr;
+
+    if (sd_ble_gap_addr_get(&addr) != NRF_SUCCESS)
+        return;
+    for (int i = 0; i < BLE_GAP_ADDR_LEN; i++)
+        mac[i] = addr.addr[BLE_GAP_ADDR_LEN - 1 - i];
+
+    manuf.company_identifier = 0xFFFF; // shortcut: SIG 테스트용 ID, 정식 Company ID 받으면 교체
+    manuf.data.p_data = mac;
+    manuf.data.size   = BLE_GAP_ADDR_LEN;
+    p_advdata->p_manuf_specific_data = &manuf;
+}
+
 static uint32_t advertising_data_start(void)
 {
 
@@ -249,6 +267,7 @@ static uint32_t advertising_data_start(void)
     service.data.size = strlen(beacon_data);
     next_advdata.p_service_data_array = &service;
     next_advdata.service_data_count = 1;
+    adv_manuf_mac_set(&next_advdata);
   
     
     err = sd_ble_gap_tx_power_set(BLE_GAP_TX_POWER_ROLE_ADV, 
@@ -297,8 +316,12 @@ static uint32_t advertising_beacon_start(void)
     
     advdata.p_service_data_array = &service;
     advdata.service_data_count   = 1;
+    // 연결 모드는 scannable이라 MAC을 scan response에 실음 (본 패킷 31바이트 여유 확보)
+    ble_advdata_t srdata;
+    memset(&srdata, 0, sizeof(srdata));
+    adv_manuf_mac_set(&srdata);
 
-    err = ble_advertising_advdata_update(&m_advertising, &advdata,NULL);
+    err = ble_advertising_advdata_update(&m_advertising, &advdata, &srdata);
     if (err != NRF_SUCCESS)
     {
         return err;
