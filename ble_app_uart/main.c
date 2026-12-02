@@ -940,7 +940,7 @@ int main(void)
     app_timers_start();
 
 #endif
-
+  //Regimode_set();
     for (;;)
     {
         tracker_factory();
